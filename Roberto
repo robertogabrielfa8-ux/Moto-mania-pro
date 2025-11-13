@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>MotoMania Pro</title>
+<style>
+  body { background: #111; color: white; font-family: sans-serif; text-align: center; margin:0; }
+  canvas { background: #222; display: block; margin: 0 auto; border: 2px solid #555; }
+  #loja { margin-top: 10px; }
+  button { padding: 5px 10px; margin: 5px; cursor: pointer; }
+  #recorde { margin-top:5px; }
+</style>
+</head>
+<body>
+<h1>MotoMania Pro</h1>
+<p>Pontos: <span id="pontos">0</span> | Dinheiro: $<span id="dinheiro">0</span> | Combo: <span id="combo">0</span></p>
+<p id="recorde">Recorde: <span id="highscore">0</span></p>
+<canvas id="jogo" width="800" height="400"></canvas>
+
+<div id="loja">
+  <h2>Loja de Motos</h2>
+  <div id="motos"></div>
+</div>
+
+<script>
+// --- Dados do jogo ---
+let pontos = 0;
+let dinheiro = 0;
+let combo = 0;
+let highscore = 0;
+
+// Lista de motos
+const motos = [
+  {nome:"160cc", velocidade:5, preco:0, cor:"red"},
+  {nome:"200cc", velocidade:7, preco:100, cor:"blue"},
+  {nome:"250cc", velocidade:10, preco:300, cor:"yellow"}
+];
+let motoAtual = motos[0];
+
+// --- Canvas ---
+const canvas = document.getElementById("jogo");
+const ctx = canvas.getContext("2d");
+
+// Moto
+let moto = { x:100, y:350, altura:30, largura:60, empinando:false, noAr:false, velocidadeY:0 };
+
+// Terreno infinito com inclinações
+let terreno = [];
+let offsetX = 0;
+function gerarTerreno() {
+  for(let i=terreno.length;i<terreno.length+50;i++){
+    let altura=Math.random()*50;
+    let tipo=Math.random()<0.1?"rampa":"normal";
+    terreno.push({x:i*50, altura:altura, tipo:tipo});
+  }
+}
+gerarTerreno();
+
+// Partículas aprimoradas
+let particulas = [];
+
+// Obstáculos
+let obstaculos = [];
+function gerarObstaculo() {
+  if(Math.random()<0.05){
+    let x=terreno[terreno.length-1].x+Math.random()*200;
+    let t = terreno.find(t=>x>=t.x && x<t.x+50);
+    let y=350-t.altura-20;
+    obstaculos.push({x:x,y:y,largura:20,altura:20});
+  }
+}
+
+// Sons
+const somEmpinar = new Audio("https://freesound.org/data/previews/331/331912_3248244-lq.mp3");
+somEmpinar.volume=0.2;
+const somColisao = new Audio("https://freesound.org/data/previews/256/256113_3263906-lq.mp3");
+somColisao.volume=0.3;
+const musicaFundo = new Audio("https://freesound.org/data/previews/563/563169_10270271-lq.mp3");
+musicaFundo.volume=0.1;
+musicaFundo.loop = true;
+musicaFundo.play().catch(()=>{}); // autoplay pode ser bloqueado
+
+// --- Controles ---
+let teclas = {};
+document.addEventListener("keydown", e => teclas[e.key]=true);
+document.addEventListener("keyup", e => teclas[e.key]=false);
+
+// --- Atualizar ---
+function atualizar() {
+  // Movimento horizontal
+  if(teclas["ArrowRight"]) moto.x+=motoAtual.velocidade;
+  if(teclas["ArrowLeft"]) moto.x-=motoAtual.velocidade;
+  if(moto.x<0)moto.x=0; if(moto.x+moto.largura>canvas.width)moto.x=canvas.width-moto.largura;
+
+  // Salto
+  if(teclas["ArrowUp"] && !moto.noAr){ moto.velocidadeY=-10; moto.noAr=true; combo=0; }
+
+  // Gravidade
+  moto.velocidadeY+=0.5; if(moto.velocidadeY>15)moto.velocidadeY=15;
+  moto.y+=moto.velocidadeY;
+
+  // Chão inclinado
+  let chaoY=350;
+  terreno.forEach(t=>{
+    if(moto.x+moto.largura/2>=t.x-offsetX && moto.x+moto.largura/2<=t.x-offsetX+50) chaoY=350-t.altura;
+  });
+  if(moto.y>chaoY){ 
+    if(moto.noAr && moto.velocidadeY>5) combo=0;
+    moto.y=chaoY; moto.velocidadeY=0; moto.noAr=false;
+  }
+
+  // Empinar
+  if(teclas["ArrowDown"]){ 
+    moto.empinando=true; combo++; pontos+=10*combo; dinheiro+=5*combo;
+    particulas.push({x:moto.x+moto.largura/2+offsetX,y:moto.y,vida:20, cor:"yellow"});
+    if(combo%5===0) somEmpinar.play();
+  }else{ moto.empinando=false; if(!moto.noAr) combo=0; }
+
+  // Partículas
+  particulas.forEach(p=>{ p.y-=1; p.vida--; });
+  particulas = particulas.filter(p=>p.vida>0);
+
+  // Scroll do terreno
+  offsetX+=motoAtual.velocidade;
+  gerarTerreno();
+  gerarObstaculo();
+
+  // Colisões com obstáculos
+  obstaculos.forEach(o=>{
+    if(moto.x+moto.largura>o.x-offsetX && moto.x<o.x-offsetX+o.largura &&
+       moto.y>o.y && moto.y<moto.y+moto.altura){
+      pontos=Math.max(0,pontos-50); combo=0; somColisao.play();
+    }
+  });
+
+  // Atualizar recorde
+  if(pontos>highscore) highscore=pontos;
+
+  // Interface
+  document.getElementById("pontos").innerText=pontos;
+  document.getElementById("dinheiro").innerText=dinheiro;
+  document.getElementById("combo").innerText=combo;
+  document.getElementById("highscore").innerText=highscore;
+}
+
+// --- Desenhar ---
+function desenhar() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Terreno
+  terreno.forEach(t=>{
+    ctx.fillStyle = t.tipo==="rampa"?"#888":"#555";
+    ctx.fillRect(t.x-offsetX,380-t.altura,50,t.altura);
+  });
+
+  // Obstáculos
+  ctx.fillStyle="purple";
+  obstaculos.forEach(o=>ctx.fillRect(o.x-offsetX,o.y,o.largura,o.altura));
+
+  // Moto
+  ctx.fillStyle=moto.empinando?"orange":motoAtual.cor;
+  ctx.fillRect(moto.x,moto.y-moto.altura,moto.largura,moto.altura);
+
+  // Rodas
+  ctx.fillStyle="black";
+  ctx.beginPath();
+  ctx.arc(moto.x+10,moto.y,10,0,Math.PI*2); ctx.fill();
+  ctx.beginPath();
+  ctx.arc(moto.x+moto.largura-10,moto.y,10,0,Math.PI*2); ctx.fill();
+
+  // Partículas
+  particulas.forEach(p=>{ ctx.fillStyle=p.cor; ctx.fillRect(p.x-offsetX,p.y,5,5); });
+}
+
+// --- Loop ---
+function loop(){ atualizar(); desenhar(); requestAnimationFrame(loop); }
+loop();
+
+// --- Loja ---
+function atualizarLoja() {
+  const divMotos=document.getElementById("motos");
+  divMotos.innerHTML="";
+  motos.forEach(m=>{
+    let btn=document.createElement("button");
+    btn.innerText=`${m.nome} - $${m.preco}`;
+    btn.disabled = dinheiro<m.preco || motoAtual===m;
+    btn.onclick = ()=>{ if(dinheiro>=m.preco){ dinheiro-=m.preco; motoAtual=m; atualizarLoja(); } }
+    divMotos.appendChild(btn);
+  });
+}
+atualizarLoja();
+</script>
+</body>
+</html>
